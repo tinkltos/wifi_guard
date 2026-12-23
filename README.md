@@ -1,5 +1,9 @@
 # Wi-Fi Guard
 
+## [⬇ macOS — завантажити застосунок](https://github.com/tinkltos/wifi_guard/releases/latest/download/Wi-Fi-Guard-macOS.zip)
+
+Готовий універсальний архів для Apple Silicon та Intel (macOS 13+). Розпакуйте і перемістіть Wi-Fi Guard.app до «Програми». Застосунок має локальний ad-hoc підпис, але не підписаний Developer ID і не нотаризований Apple. Якщо macOS не дозволяє його відкрити, не вимикайте Gatekeeper; за потреби зберіть перевірений вихідний код локально за інструкціями нижче. WARP встановлюється окремо.
+
 Невеликий застосунок для рядка меню macOS 13+. Інтерфейс українською. Працює локально без облікового запису Guard, сервера, аналітики й сторонніх бібліотек.
 
 ## Перший запуск
@@ -18,6 +22,10 @@
 Якщо WARP ще підключається, зачекайте. При помилці відкрийте офіційний клієнт і перевірте його стан. Guard не відключає WARP, не обходить обмеження адміністратора й не повторює зміни автоматично. Якщо зміна режиму вдалася, а підключення ні, новий режим може залишитися.
 
 Guard читає стан клієнта та [режим WARP](https://developers.cloudflare.com/cloudflare-one/troubleshooting/warp-client/). Він не перевіряє маршрути пакетів, винятки тунелю чи витоки DNS. Режим Warp використовує звичайне проксіювання DNS і сам собою не означає DNS-over-HTTPS. WARP не змінює шифрування Wi-Fi. Брандмауер обмежує вхідні з’єднання, режим невидимості зменшує видимість Mac. Немає гарантії ізоляції, анонімності, безпеки сайтів чи автоматичного блокування інтернету при обриві VPN.
+
+## Інтерфейс
+
+У рядку меню лише щит; підказка описує стан. Панель обмежена видимою областю екрана, довші відомості прокручуються. Натисніть щит повторно або кнопку закриття, щоб сховати панель.
 
 ## Робота й приватність
 
@@ -44,3 +52,5 @@ The test executable uses fixtures, a fake WARP runner and harmless local subproc
 ```
 
 The script verifies an ad-hoc signature with codesign. This local build has no Developer ID signature or Apple notarization. Gatekeeper may block a transferred copy. Build from reviewed source on the destination Mac. For distribution, sign with Developer ID Application and hardened runtime, notarize with Apple, staple and verify the release. Keep Gatekeeper enabled.
+
+Універсальна збірка: `./build.sh universal`. Локальні пакети та бінарні файли ігноруються Git.

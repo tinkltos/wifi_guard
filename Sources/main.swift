@@ -3,9 +3,13 @@ import SwiftUI
 import Network
 import UserNotifications
 
+final class GuardPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let model = Model()
-    private let panel = NSPopover()
+    private let panel = GuardPanel(contentRect: NSRect(x: 0, y: 0, width: 336, height: 400), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private let monitor = NWPathMonitor()
     private let smoke = CommandLine.arguments.contains("--check")
     private var item: NSStatusItem!
@@ -17,12 +21,20 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private let defaults = UserDefaults.standard
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         updateButton()
-        panel.behavior = .transient
+        panel.isFloatingPanel = true
+        panel.level = .popUpMenu
+        panel.hasShadow = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.contentViewController = NSHostingController(rootView: Panel(model: model))
+        model.close = { [weak self] in self?.panel.orderOut(nil) }
         if !smoke {
             model.refresh = { [weak self] in self?.check() }
             model.protect = { [weak self] in self?.check(protect: true) }
@@ -40,14 +52,24 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private func updateButton() {
         let level = model.checks?.severity
         item.button?.image = NSImage(systemSymbolName: level?.symbol ?? "shield", accessibilityDescription: "Wi-Fi Guard")
-        item.button?.title = " " + (level?.label ?? "…")
+        item.button?.title = ""
+        item.button?.imagePosition = .imageOnly
+        item.button?.toolTip = "Wi-Fi Guard: " + (level?.label ?? "Перевірка…")
+        item.button?.setAccessibilityLabel("Wi-Fi Guard: " + (level?.label ?? "Перевірка…"))
     }
 
     @objc private func togglePanel() {
         guard let button = item.button else { return }
-        if panel.isShown { panel.performClose(nil); return }
-        NSApp.activate(ignoringOtherApps: true)
-        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if panel.isVisible { panel.orderOut(nil); return }
+        let anchor = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
+        let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchor) }) ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return }
+        let w: CGFloat = 336
+        let h = min(Panel.panelHeight, max(180, visible.height - 16))
+        let x = min(max(anchor.midX - w / 2, visible.minX + 8), visible.maxX - w - 8)
+        let y = min(max(anchor.minY - h - 6, visible.minY + 8), visible.maxY - h - 8)
+        panel.setFrame(NSRect(x: x, y: y, width: w, height: h), display: true)
+        panel.orderFrontRegardless()
     }
 
     private func schedule(after seconds: Double) {
@@ -76,11 +98,13 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         model.checks = result
         updateButton()
         if smoke {
-            item.button?.performClick(nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                let shown = self.panel.isShown && self.panel.contentSize.height > 100
-                print(result.summary, "popover=\(shown ? "shown" : "failed")")
-                self.panel.close()
+            togglePanel()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                let shown = self.panel.isVisible && self.panel.frame.height > 100
+                let fits = NSScreen.screens.contains { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(self.panel.frame) }
+                let iconOnly = self.item.button?.title.isEmpty == true
+                print(result.summary, "popover=\(shown ? "shown" : "failed")", "onScreen=\(fits)", "iconOnly=\(iconOnly)", "buttonWindow=\(self.item.button?.window != nil)", "panelSize=\(Int(self.panel.frame.width))x\(Int(self.panel.frame.height))")
+                self.panel.orderOut(nil)
                 NSApp.terminate(nil)
             }
             return
