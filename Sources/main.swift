@@ -1,10 +1,23 @@
 import AppKit
 import SwiftUI
 import Network
+import SystemConfiguration
 import UserNotifications
 
 final class GuardPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+}
+
+// A native monochrome status item plus a small, independently colored dot.
+final class StatusDot: NSView {
+    var color: NSColor = .systemOrange { didSet { needsDisplay = true } }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.20).setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+        color.setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: 0.7, dy: 0.7)).fill()
+    }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -13,6 +26,9 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private let monitor = NWPathMonitor()
     private let smoke = CommandLine.arguments.contains("--check")
     private var item: NSStatusItem!
+    private let dot = StatusDot(frame: NSRect(x: 28, y: 0, width: 7, height: 7))
+    private var networkStore: SCDynamicStore?
+    private var networkPending = false
     private var timer: Timer?
     private var pending: DispatchWorkItem?
     private var running = false
@@ -21,9 +37,15 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private let defaults = UserDefaults.standard
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = NSStatusBar.system.statusItem(withLength: 36)
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
+        if let button = item.button {
+            dot.frame = NSRect(x: button.bounds.width - 8, y: (button.bounds.height - 7) / 2, width: 7, height: 7)
+            dot.autoresizingMask = [.minXMargin, .minYMargin, .maxYMargin]
+            dot.setAccessibilityElement(false)
+            button.addSubview(dot)
+        }
         updateButton()
         panel.isFloatingPanel = true
         panel.level = .popUpMenu
@@ -35,14 +57,17 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.contentViewController = NSHostingController(rootView: Panel(model: model))
         model.close = { [weak self] in self?.panel.orderOut(nil) }
+        if smoke { observeNetworkConfiguration() }
         if !smoke {
             model.refresh = { [weak self] in self?.check() }
             model.protect = { [weak self] in self?.check(protect: true) }
             model.consent = { [weak self] in self?.consent() }
             model.alerts = defaults.bool(forKey: "alerts")
             if model.alerts { UNUserNotificationCenter.current().delegate = self }
-            monitor.pathUpdateHandler = { [weak self] _ in self?.schedule(after: 1.5) }
+            monitor.pathUpdateHandler = { [weak self] _ in self?.networkChanged() }
             monitor.start(queue: .main)
+            observeNetworkConfiguration()
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(onWake), name: NSWorkspace.didWakeNotification, object: nil)
             timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in self?.check() }
             timer?.tolerance = 4
         }
@@ -50,8 +75,9 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     }
 
     private func updateButton() {
-        let level = model.checks?.severity
+        let level = networkPending ? nil : model.checks?.severity
         item.button?.image = NSImage(systemSymbolName: level?.symbol ?? "shield", accessibilityDescription: "Wi-Fi Guard")
+        dot.color = level == .passed ? .systemGreen : level == .risk ? .systemRed : .systemOrange
         item.button?.title = ""
         item.button?.imagePosition = .imageOnly
         item.button?.toolTip = "Wi-Fi Guard: " + (level?.label ?? "Перевірка…")
@@ -72,6 +98,27 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         panel.orderFrontRegardless()
     }
 
+    // These subscriptions observe change events only. No SSIDs, IPs or dynamic-store values are read.
+    private func observeNetworkConfiguration() {
+        var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        guard let store = SCDynamicStoreCreate(nil, "Wi-Fi Guard" as CFString, { _, _, info in
+            guard let info else { return }
+            Unmanaged<Delegate>.fromOpaque(info).takeUnretainedValue().networkChanged()
+        }, &context) else { if smoke { print("networkStore=create failed code=\(SCError())") }; return }
+        let keys = ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"] as CFArray
+        let patterns = ["State:/Network/Interface/[^/]+/Link", "State:/Network/Interface/[^/]+/AirPort", "State:/Network/Service/[^/]+/IPv4", "State:/Network/Service/[^/]+/IPv6"] as CFArray
+        guard SCDynamicStoreSetNotificationKeys(store, keys, patterns) else { if smoke { print("networkStore=keys failed code=\(SCError())") }; return }
+        guard SCDynamicStoreSetDispatchQueue(store, DispatchQueue.main) else { if smoke { print("networkStore=queue failed code=\(SCError())") }; return }
+        networkStore = store
+    }
+    @objc private func onWake() { networkChanged() }
+
+    private func networkChanged() {
+        networkPending = true
+        updateButton()
+        schedule(after: 0.75)
+    }
+
     private func schedule(after seconds: Double) {
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.check() }
@@ -82,6 +129,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private func check(protect: Bool = false) {
         guard !running else { again = true; return }
         running = true
+        networkPending = false
         model.busy = true
         DispatchQueue.global(qos: .utility).async {
             let action = protect ? Local.service.protect() : nil
@@ -103,7 +151,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
                 let shown = self.panel.isVisible && self.panel.frame.height > 100
                 let fits = NSScreen.screens.contains { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(self.panel.frame) }
                 let iconOnly = self.item.button?.title.isEmpty == true
-                print(result.summary, "popover=\(shown ? "shown" : "failed")", "onScreen=\(fits)", "iconOnly=\(iconOnly)", "buttonWindow=\(self.item.button?.window != nil)", "panelSize=\(Int(self.panel.frame.width))x\(Int(self.panel.frame.height))")
+                print(result.summary, "popover=\(shown ? "shown" : "failed")", "onScreen=\(fits)", "iconOnly=\(iconOnly)", "statusDot=\(self.dot.superview != nil && self.dot.frame.width == 7)", "networkEvents=\(self.networkStore != nil)", "buttonWindow=\(self.item.button?.window != nil)", "panelSize=\(Int(self.panel.frame.width))x\(Int(self.panel.frame.height))")
                 self.panel.orderOut(nil)
                 NSApp.terminate(nil)
             }
@@ -152,6 +200,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         pending?.cancel()
         timer?.invalidate()
         monitor.cancel()
+        if let networkStore { SCDynamicStoreSetDispatchQueue(networkStore, nil) }
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 }
 
