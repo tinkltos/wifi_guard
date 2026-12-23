@@ -4,9 +4,10 @@
 <key>CFBundleExecutable</key><string>WiFiGuard</string>
 <key>CFBundleIdentifier</key><string>local.wifiguard.menu</string>
 <key>CFBundleIconFile</key><string>Guard.icns</string>
+<key>CFBundleDisplayName</key><string>Wi-Fi Guard</string>
 <key>CFBundleName</key><string>Wi-Fi Guard</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>CFBundleShortVersionString</key><string>1.2</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>

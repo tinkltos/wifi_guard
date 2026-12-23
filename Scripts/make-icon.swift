@@ -9,18 +9,23 @@ for (base, scale) in variants {
     let n = base * scale
     let ctx = CGContext(data: nil, width:n, height:n, bitsPerComponent:8, bytesPerRow:n*4, space:CGColorSpaceCreateDeviceRGB(), bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.scaleBy(x:CGFloat(n)/1024,y:CGFloat(n)/1024)
+    // Original geometric shield: two blue facets and one simple check, no type.
     let rect = CGRect(x:64,y:64,width:896,height:896)
-    ctx.addPath(CGPath(roundedRect:rect,cornerWidth:200,cornerHeight:200,transform:nil))
-    ctx.setFillColor(color(0.06,0.12,0.19)); ctx.fillPath()
+    ctx.addPath(CGPath(roundedRect:rect,cornerWidth:190,cornerHeight:190,transform:nil))
+    ctx.setFillColor(color(0.055,0.12,0.22)); ctx.fillPath()
     let shield = CGMutablePath()
-    shield.move(to:CGPoint(x:512,y:810)); shield.addLine(to:CGPoint(x:765,y:718)); shield.addLine(to:CGPoint(x:765,y:496))
-    shield.addQuadCurve(to:CGPoint(x:512,y:222),control:CGPoint(x:765,y:330))
-    shield.addQuadCurve(to:CGPoint(x:259,y:496),control:CGPoint(x:259,y:330))
-    shield.addLine(to:CGPoint(x:259,y:718)); shield.closeSubpath()
-    ctx.setFillColor(color(0.10,0.24,0.30)); ctx.addPath(shield); ctx.fillPath()
-    ctx.setStrokeColor(color(0.80,0.96,0.94)); ctx.setLineWidth(48); ctx.setLineJoin(.round); ctx.addPath(shield); ctx.strokePath()
-    ctx.setStrokeColor(color(0.32,0.91,0.73)); ctx.setLineWidth(64); ctx.setLineCap(.round); ctx.setLineJoin(.round)
-    ctx.move(to:CGPoint(x:385,y:511)); ctx.addLine(to:CGPoint(x:480,y:416)); ctx.addLine(to:CGPoint(x:649,y:585)); ctx.strokePath()
+    shield.move(to:CGPoint(x:512,y:825)); shield.addLine(to:CGPoint(x:794,y:708)); shield.addLine(to:CGPoint(x:794,y:493))
+    shield.addQuadCurve(to:CGPoint(x:512,y:202),control:CGPoint(x:794,y:320))
+    shield.addQuadCurve(to:CGPoint(x:230,y:493),control:CGPoint(x:230,y:320))
+    shield.addLine(to:CGPoint(x:230,y:708)); shield.closeSubpath()
+    ctx.saveGState(); ctx.addPath(shield); ctx.clip()
+    ctx.setFillColor(color(0.11,0.62,0.97)); ctx.fill(CGRect(x:220,y:190,width:292,height:650))
+    ctx.setFillColor(color(0.10,0.38,0.86)); ctx.fill(CGRect(x:512,y:190,width:300,height:650))
+    let facet = CGMutablePath(); facet.move(to:CGPoint(x:512,y:825)); facet.addLine(to:CGPoint(x:794,y:708)); facet.addLine(to:CGPoint(x:794,y:493)); facet.addLine(to:CGPoint(x:512,y:584)); facet.closeSubpath()
+    ctx.addPath(facet); ctx.setFillColor(color(0.16,0.52,0.97)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.setStrokeColor(color(0.96,0.99,1.0)); ctx.setLineWidth(75); ctx.setLineCap(.round); ctx.setLineJoin(.round)
+    ctx.move(to:CGPoint(x:365,y:513)); ctx.addLine(to:CGPoint(x:469,y:409)); ctx.addLine(to:CGPoint(x:668,y:608)); ctx.strokePath()
     let png = NSBitmapImageRep(cgImage:ctx.makeImage()!).representation(using:.png,properties:[:])!
     let name = "icon_\(base)x\(base)" + (scale == 2 ? "@2x" : "") + ".png"
     try png.write(to:directory.appendingPathComponent(name))
