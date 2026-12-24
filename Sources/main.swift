@@ -24,7 +24,7 @@ final class StatusDot: NSView {
 final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var locationManager: CLLocationManager?
     private let model = Model()
-    private let panel = GuardPanel(contentRect: NSRect(x: 0, y: 0, width: 336, height: 400), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    private let panel = GuardPanel(contentRect: NSRect(x: 0, y: 0, width: 368, height: 400), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private let monitor = NWPathMonitor()
     private let smoke = CommandLine.arguments.contains("--check")
     private var item: NSStatusItem!
@@ -94,8 +94,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         dot.color = level?.tint ?? .systemOrange
         item.button?.title = ""
         item.button?.imagePosition = .imageOnly
-        item.button?.toolTip = "Ризик мережі Wi-Fi: " + (level?.label ?? "Перевірка…")
-        item.button?.setAccessibilityLabel("Ризик мережі Wi-Fi: " + (level?.label ?? "Перевірка…"))
+        item.button?.toolTip = level?.tooltip ?? "Перевірка Wi-Fi…"
+        item.button?.setAccessibilityLabel(level?.tooltip ?? "Перевірка Wi-Fi…")
     }
 
     @objc private func togglePanel() {
@@ -104,7 +104,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         let anchor = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchor) }) ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let w: CGFloat = 336
+        let w: CGFloat = 368
         let h = min(Panel.panelHeight, max(180, visible.height - 16))
         let x = min(max(anchor.midX - w / 2, visible.minX + 8), visible.maxX - w - 8)
         let y = min(max(anchor.minY - h - 6, visible.minY + 8), visible.maxY - h - 8)

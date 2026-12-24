@@ -3,13 +3,15 @@ import SwiftUI
 extension Severity {
     var label: String {
         switch self {
-        case .low: return "Низький"
-        case .caution: return "Помірний"
-        case .high: return "Високий"
-        case .unknown: return "Невідомий"
-        case .offline: return "Без Wi-Fi"
+        case .low: return "Низький ризик"
+        case .caution: return "Помірний ризик"
+        case .high: return "Високий ризик"
+        case .unknown: return "Ризик невідомий"
+        case .offline: return "Немає Wi-Fi"
         }
     }
+    var connectionIcon: String { self == .offline ? "wifi.slash" : "wifi" }
+    var tooltip: String { self == .offline ? label : "Wi-Fi · " + label }
     var symbol: String {
         switch self {
         case .low: return "checkmark.shield.fill"
@@ -32,9 +34,9 @@ extension Severity {
 extension Protection {
     var label: String {
         switch self {
-        case .active: return "Активний"
-        case .partial: return "Частковий"
-        case .inactive: return "Вимкнено"
+        case .active: return "WARP увімкнено"
+        case .partial: return "Частковий захист"
+        case .inactive: return "WARP вимкнено"
         case .connecting: return "Підключення…"
         case .unconfirmed: return "Не підтверджено"
         }
@@ -73,13 +75,15 @@ extension WiFi {
     }
     var explanation: String {
         switch self {
-        case .transition: return "Перехідний режим допускає підключення через WPA2."
-        case .owe: return "OWE шифрує трафік, але не підтверджує справжність точки доступу."
-        case .oweTransition: return "OWE не підтверджує точку доступу. Можливе відкрите підключення."
-        case .offline: return "Немає підключення до Wi-Fi."
-        case .unknown: return "Не вдалося визначити тип захисту Wi-Fi."
-        default: return risk == .low ? "Оцінка лише за шифруванням. Довіру до мережі не перевірено." :
-            "Відкрита мережа або застаріле шифрування. За можливості змініть мережу."
+        case .transition: return "Мережа підтримує WPA3, але дозволяє й старіший WPA2. Підключайтеся лише до знайомої мережі."
+        case .owe: return "Дані зашифровано, але невідомо, хто надає Wi-Fi. Уточніть назву мережі у власника."
+        case .oweTransition: return "Можливе підключення без шифрування. За можливості оберіть іншу мережу."
+        case .offline: return "Підключіться до Wi-Fi, щоб перевірити мережу."
+        case .unknown: return "Не вдалося перевірити шифрування. Спробуйте «Перевірити зараз»."
+        case .open: return "Wi-Fi не шифрує дані між Mac і роутером. За можливості перейдіть на іншу мережу."
+        case .wep, .dynamicWEP, .wpa, .wpaEnterprise, .mixed, .mixedEnterprise:
+            return "Ця мережа використовує застарілий захист. Оберіть Wi-Fi з WPA2 або WPA3."
+        default: return "Дані між Mac і роутером зашифровані, тому їх складніше перехопити. Це не гарантує, що власнику мережі можна довіряти."
         }
     }
 }
@@ -135,7 +139,7 @@ struct Panel: View {
     }
 
     static var panelHeight: CGFloat {
-        min(540, max(240, (NSScreen.main?.visibleFrame.height ?? 600) - 48))
+        min(480, max(240, (NSScreen.main?.visibleFrame.height ?? 600) - 48))
     }
 
     var body: some View {
@@ -146,7 +150,9 @@ struct Panel: View {
                     .foregroundStyle(state.severity.color)
                 Text("Wi-Fi Guard").font(.headline).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 4)
-                Text(model.checks == nil ? "Перевірка…" : "Wi-Fi · " + state.severity.label)
+                Label(model.checks == nil ? "Перевірка…" : state.severity.tooltip,
+                      systemImage: state.severity.connectionIcon)
+                    .lineLimit(1).minimumScaleFactor(0.85)
                     .font(.caption.weight(.semibold)).foregroundStyle(state.severity.color)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(state.severity.color.opacity(0.12), in: Capsule())
@@ -158,25 +164,28 @@ struct Panel: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
                         GridRow {
-                            Text("Мережа")
+                            Label("Мережа", systemImage: state.severity.connectionIcon)
                             Text(verbatim: state.wifi == .offline ? "Немає підключення" : model.networkName ?? "Назва недоступна")
                                 .fontWeight(.medium).lineLimit(2).privacySensitive()
                         }
                         GridRow {
-                            Text("Шифрування")
+                            Label("Шифрування", systemImage: state.wifi == .open ? "lock.open" : "key")
                             Text(state.wifi.protocolName).fontWeight(.medium)
                         }
                         GridRow {
-                            Text("Ризик мережі")
-                            Text(state.severity.label).bold().foregroundStyle(state.severity.color)
+                            Label("Ризик мережі", systemImage: "antenna.radiowaves.left.and.right")
+                            Text(model.checks == nil ? "Перевірка…" : state.severity.label).bold().foregroundStyle(state.severity.color)
                         }
                         GridRow {
-                            Text("Захист з’єднання")
-                            Text(model.checks == nil ? "Перевірка…" : state.protection.label)
+                            Label("Захист з’єднання", systemImage: "shield")
+                            Text(model.checks == nil ? "Перевірка…" : state.tunnel == .missing ? "Немає WARP" : state.protection.label)
                                 .bold().foregroundStyle(state.protection.color)
                         }
                     }
-                    Text(state.wifi.explanation).font(.caption).foregroundStyle(.secondary)
+                    .labelStyle(.titleAndIcon)
+                    if model.checks != nil {
+                        Text(state.wifi.explanation).fixedSize(horizontal: false, vertical: true)
+                    }
                     if model.networkName == nil && state.wifi != .offline {
                         DisclosureGroup("Чому не видно назви?") {
                             Text("macOS може приховувати назву без дозволу на геолокацію. Guard не запитує координат. Дозвіл необов’язковий.")
@@ -185,29 +194,44 @@ struct Panel: View {
                         }.font(.caption)
                     }
                     Divider()
-                    Text("Деталі захисту").font(.headline)
-                    row("WARP", tunnel, state.tunnel == .healthy)
-                    row("Режим", mode, state.mode == .full)
-                    row("Брандмауер", toggle(state.firewall), state.firewall == .on)
-                    row("Режим невидимості", toggle(state.stealth), state.stealth == .on)
-                    Divider()
-                    if state.tunnel == .missing {
+                    if model.checks == nil {
+                        ProgressView().controlSize(.small)
+                    } else if state.tunnel == .missing {
                         Text("Встановіть офіційний WARP і завершіть його налаштування.")
                         Link("Інструкції Cloudflare ↗", destination: URL(string: "https://developers.cloudflare.com/warp-client/get-started/macos/")!)
                     } else if state.full {
-                        Label("WARP активний", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(Color.green).fontWeight(.semibold)
+                        Label("WARP шифрує з’єднання від Mac до Cloudflare.", systemImage: "checkmark.shield")
+                            .foregroundStyle(.secondary)
                     } else {
-                        Text("WARP спрямовує трафік і DNS через Cloudflare.").foregroundStyle(.secondary)
+                        if state.protection == .partial {
+                            Text("Поточний режим WARP охоплює лише частину з’єднання.")
+                        }
+                        if state.protection == .connecting {
+                            Text("Зачекайте, поки WARP підключиться.")
+                        } else {
+                            Text("У кафе чи готелі увімкніть WARP. Він шифрує з’єднання від Mac до Cloudflare.")
+                        }
                         Button(action: model.protect) {
                             Text(model.busy ? "Перевірка…" : "Захистити з’єднання").frame(maxWidth: .infinity)
-                        }.controlSize(.regular).buttonStyle(.borderedProminent).disabled(model.busy)
+                        }.controlSize(.regular).buttonStyle(.borderedProminent).tint(.blue).disabled(model.busy || state.protection == .connecting)
                         if !model.notice.isEmpty { Text(model.notice).bold() }
                         if state.tunnel == .unknown || state.mode == .unknown {
                             Text("Перевірте налаштування WARP.")
                         }
                     }
-                    if state.firewall != .on || state.stealth != .on {
+                    Divider()
+                    DisclosureGroup("Деталі захисту") {
+                        VStack(alignment: .leading, spacing: 7) {
+                            row("WARP", tunnel, state.tunnel == .healthy)
+                            row("Режим WARP", mode, state.mode == .full)
+                            Text("Режим визначає, чи охоплює WARP інтернет-трафік і запити адрес сайтів (DNS).").font(.caption)
+                            row("Брандмауер", toggle(state.firewall), state.firewall == .on)
+                            Text("Обмежує вхідні підключення до Mac.").font(.caption)
+                            row("Режим невидимості", toggle(state.stealth), state.stealth == .on)
+                            Text("Допомагає зробити Mac менш помітним у мережі.").font(.caption)
+                        }.padding(.top, 6)
+                    }
+                    if model.checks != nil && (state.firewall != .on || state.stealth != .on) {
                         Divider()
                         Text("Налаштуйте один раз у macOS").font(.headline)
                         Text("Системні параметри → Мережа → Брандмауер → Параметри. Увімкніть брандмауер і режим невидимості.")
