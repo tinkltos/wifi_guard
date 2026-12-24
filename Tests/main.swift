@@ -22,6 +22,17 @@ let good = GuardService(run: {
 }, missing: { false })
 let green = good.read("en4")
 check(green.severity == .low)
+check(green.protection == .active)
+check(Checks(wifi: .open, tunnel: .healthy, mode: .full).protection == .active)
+check(Checks(wifi: .wpa2Personal, tunnel: .disconnected, mode: .full).protection == .inactive)
+check(Checks(tunnel: .missing).protection == .inactive)
+check(Checks(tunnel: .connecting).protection == .connecting)
+check(Checks(tunnel: .healthy).protection == .unconfirmed)
+check(Checks(tunnel: .unhealthy, mode: .full).protection == .unconfirmed)
+check(Checks().protection == .unconfirmed)
+for mode in [Mode.dnsOnly, .proxy, .tunnelOnly] {
+    check(Checks(tunnel: .healthy, mode: mode).protection == .partial)
+}
 check(good.protect() == .ready)
 check(Parse.wifi("Security : NONE") == .open)
 check(Parse.wifi("Security : WEP") == .wep)

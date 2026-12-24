@@ -31,7 +31,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private let dot = StatusDot(frame: NSRect(x: 28, y: 0, width: 7, height: 7))
     private var networkStore: SCDynamicStore?
     private var networkPending = false
-    private var timer: Timer?
+    private var initialPath = true
     private var pending: DispatchWorkItem?
     private var running = false
     private var again = false
@@ -75,12 +75,15 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             model.consent = { [weak self] in self?.consent() }
             model.alerts = defaults.bool(forKey: "alerts")
             if model.alerts { UNUserNotificationCenter.current().delegate = self }
-            monitor.pathUpdateHandler = { [weak self] _ in self?.networkChanged() }
+            monitor.pathUpdateHandler = { [weak self] _ in
+                guard let self else { return }
+                // The first path is the launch snapshot, already checked below.
+                if self.initialPath { self.initialPath = false; return }
+                self.networkChanged()
+            }
             monitor.start(queue: .main)
             observeNetworkConfiguration()
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(onWake), name: NSWorkspace.didWakeNotification, object: nil)
-            timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in self?.check() }
-            timer?.tolerance = 4
         }
         check()
     }
@@ -127,7 +130,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private func networkChanged() {
         networkPending = true
         model.networkName = nil
-        model.checks?.wifi = .unknown
+        model.checks = nil
+        model.busy = true
         updateButton()
         schedule(after: 0.75)
     }
@@ -141,6 +145,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
 
     private func check(protect: Bool = false) {
         guard !running else { again = true; return }
+        pending?.cancel()
         running = true
         networkPending = false
         model.busy = true
@@ -156,11 +161,12 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
 
     private func complete(_ result: Checks, action: Outcome?) {
         running = false
-        model.busy = false
         if networkPending && !smoke {
+            again = false
             schedule(after: 0.75)
             return
         }
+        model.busy = false
         model.checks = result
         updateButton()
         if smoke {
@@ -217,7 +223,6 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
 
     func applicationWillTerminate(_ notification: Notification) {
         pending?.cancel()
-        timer?.invalidate()
         monitor.cancel()
         if let networkStore { SCDynamicStoreSetDispatchQueue(networkStore, nil) }
         NSWorkspace.shared.notificationCenter.removeObserver(self)

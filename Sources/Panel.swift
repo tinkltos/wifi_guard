@@ -29,6 +29,25 @@ extension Severity {
     var color: Color { Color(nsColor: tint) }
 }
 
+extension Protection {
+    var label: String {
+        switch self {
+        case .active: return "Активний"
+        case .partial: return "Частковий"
+        case .inactive: return "Вимкнено"
+        case .connecting: return "Підключення…"
+        case .unconfirmed: return "Не підтверджено"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .active: return .green
+        case .inactive: return .red
+        default: return .orange
+        }
+    }
+}
+
 extension WiFi {
     var protocolName: String {
         switch self {
@@ -151,6 +170,11 @@ struct Panel: View {
                             Text("Ризик мережі")
                             Text(state.severity.label).bold().foregroundStyle(state.severity.color)
                         }
+                        GridRow {
+                            Text("Захист з’єднання")
+                            Text(model.checks == nil ? "Перевірка…" : state.protection.label)
+                                .bold().foregroundStyle(state.protection.color)
+                        }
                     }
                     Text(state.wifi.explanation).font(.caption).foregroundStyle(.secondary)
                     if model.networkName == nil && state.wifi != .offline {
@@ -161,7 +185,7 @@ struct Panel: View {
                         }.font(.caption)
                     }
                     Divider()
-                    Text("Захист з’єднання").font(.headline)
+                    Text("Деталі захисту").font(.headline)
                     row("WARP", tunnel, state.tunnel == .healthy)
                     row("Режим", mode, state.mode == .full)
                     row("Брандмауер", toggle(state.firewall), state.firewall == .on)

@@ -56,6 +56,8 @@ enum Tunnel: String { case healthy, connecting, disconnected, unhealthy, missing
 enum Mode: String { case full, dnsOnly, proxy, tunnelOnly, unknown }
 enum Severity: String { case low, caution, high, unknown, offline }
 
+enum Protection: String { case active, partial, inactive, connecting, unconfirmed }
+
 struct Checks {
     var wifi: WiFi = .unknown
     var firewall: Toggle = .unknown
@@ -63,9 +65,17 @@ struct Checks {
     var tunnel: Tunnel = .unknown
     var mode: Mode = .unknown
     var full: Bool { tunnel == .healthy && mode == .full }
+    var protection: Protection {
+        switch tunnel {
+        case .healthy: return full ? .active : mode == .unknown ? .unconfirmed : .partial
+        case .connecting: return .connecting
+        case .missing, .disconnected: return .inactive
+        case .unhealthy, .unknown: return .unconfirmed
+        }
+    }
     var severity: Severity { wifi.risk }
     var summary: String {
-        "wifi=\(wifi.rawValue) firewall=\(firewall.rawValue) stealth=\(stealth.rawValue) warp=\(tunnel.rawValue) mode=\(mode.rawValue) result=\(severity.rawValue)"
+        "wifi=\(wifi.rawValue) firewall=\(firewall.rawValue) stealth=\(stealth.rawValue) warp=\(tunnel.rawValue) mode=\(mode.rawValue) protection=\(protection.rawValue) result=\(severity.rawValue)"
     }
 }
 
