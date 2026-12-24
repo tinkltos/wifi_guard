@@ -7,7 +7,12 @@ enum Local {
     static let firewall = "/usr/libexec/ApplicationFirewall/socketfilterfw"
     static let service = GuardService(run: execute, missing: { !FileManager.default.fileExists(atPath: warp) })
 
-    static func read() -> (checks: Checks, name: String?) {
+    static func read(_ connection: Connection) -> (checks: Checks, name: String?) {
+        guard connection == .wifi else {
+            var checks = service.read(nil)
+            checks.connection = connection
+            return (checks, nil)
+        }
         guard let wifi = CWWiFiClient.shared().interface(), let name = wifi.interfaceName else {
             return (service.read(nil), nil)
         }

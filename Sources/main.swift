@@ -31,7 +31,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private let dot = StatusDot(frame: NSRect(x: 28, y: 0, width: 7, height: 7))
     private var networkStore: SCDynamicStore?
     private var networkPending = false
-    private var initialPath = true
+    private var connection: Connection?
     private var pending: DispatchWorkItem?
     private var running = false
     private var again = false
@@ -75,17 +75,20 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             model.consent = { [weak self] in self?.consent() }
             model.alerts = defaults.bool(forKey: "alerts")
             if model.alerts { UNUserNotificationCenter.current().delegate = self }
-            monitor.pathUpdateHandler = { [weak self] _ in
-                guard let self else { return }
-                // The first path is the launch snapshot, already checked below.
-                if self.initialPath { self.initialPath = false; return }
-                self.networkChanged()
-            }
-            monitor.start(queue: .main)
             observeNetworkConfiguration()
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(onWake), name: NSWorkspace.didWakeNotification, object: nil)
         }
-        check()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let types = path.availableInterfaces.map(\.type).filter { path.usesInterfaceType($0) }
+            let first = self.connection == nil
+            self.connection = .resolve(connected: path.status == .satisfied, used: types)
+            if first { self.check() }
+            else if !self.smoke { self.networkChanged() }
+        }
+        monitor.start(queue: .main)
+        // One launch fallback if the initial path is delayed.
+        schedule(after: 2)
     }
 
     private func updateButton() {
@@ -94,8 +97,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         dot.color = level?.tint ?? .systemOrange
         item.button?.title = ""
         item.button?.imagePosition = .imageOnly
-        item.button?.toolTip = level?.tooltip ?? "Перевірка Wi-Fi…"
-        item.button?.setAccessibilityLabel(level?.tooltip ?? "Перевірка Wi-Fi…")
+        item.button?.toolTip = networkPending ? "Перевірка…" : model.checks?.tooltip ?? "Перевірка…"
+        item.button?.setAccessibilityLabel(item.button?.toolTip)
     }
 
     @objc private func togglePanel() {
@@ -149,9 +152,10 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         running = true
         networkPending = false
         model.busy = true
+        let path = connection ?? .other
         DispatchQueue.global(qos: .utility).async {
             let action = protect ? Local.service.protect() : nil
-            let result = Local.read()
+            let result = Local.read(path)
             DispatchQueue.main.async {
                 if !self.networkPending { self.model.networkName = result.name }
                 self.complete(result.checks, action: action)
@@ -175,7 +179,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
                 let shown = self.panel.isVisible && self.panel.frame.height > 100
                 let fits = NSScreen.screens.contains { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(self.panel.frame) }
                 let iconOnly = self.item.button?.title.isEmpty == true
-                let matches = self.dot.color == result.severity.tint && self.item.button?.toolTip?.hasSuffix(result.severity.label) == true
+                let matches = self.dot.color == result.severity.tint && self.item.button?.toolTip == result.tooltip
                 print(result.summary, "riskUI=\(matches)", "popover=\(shown ? "shown" : "failed")", "onScreen=\(fits)", "iconOnly=\(iconOnly)", "statusDot=\(self.dot.superview != nil && self.dot.frame.width == 7)", "networkEvents=\(self.networkStore != nil)", "buttonWindow=\(self.item.button?.window != nil)", "panelSize=\(Int(self.panel.frame.width))x\(Int(self.panel.frame.height))")
                 self.panel.orderOut(nil)
                 NSApp.terminate(nil)

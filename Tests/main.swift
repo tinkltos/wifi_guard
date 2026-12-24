@@ -1,11 +1,31 @@
 import Foundation
 import CoreWLAN
+import AppKit
 
 var count = 0
 func check(_ value: Bool, line: Int = #line) {
     guard value else { fatalError("Failed at line \(line)") }
     count += 1
 }
+check(Connection.resolve(connected: true, used: [.wifi]) == .wifi)
+check(Connection.resolve(connected: true, used: [.other, .wiredEthernet, .wifi]) == .ethernet)
+check(Connection.resolve(connected: true, used: [.wifi, .wiredEthernet]) == .wifi)
+check(Connection.resolve(connected: false, used: [.wifi]) == .offline)
+check(Connection.resolve(connected: true, used: [.other]) == .other)
+check(Connection.resolve(connected: true, used: [.cellular]) == .cellular)
+for link in [Connection.wifi, .ethernet, .cellular, .offline, .other] {
+    check(NSImage(systemSymbolName: link.icon, accessibilityDescription: nil) != nil)
+}
+var switched = Checks(wifi: .wpa2Personal, tunnel: .healthy, mode: .full)
+var switchAlerts = LossMonitor()
+check(!switchAlerts.update(switched, enabled: true))
+switched.connection = .ethernet
+check(switched.severity == .unrated && switched.protection == .active)
+check(!switchAlerts.update(switched, enabled: true))
+switched.tunnel = .disconnected
+check(switchAlerts.update(switched, enabled: true))
+switched.connection = .wifi
+check(switched.severity == .low && switched.protection == .inactive)
 let connected = "Status update: Connected\nNetwork: healthy"
 let disconnected = "Status update: Disconnected"
 let full = "(default)\tMode: Warp"

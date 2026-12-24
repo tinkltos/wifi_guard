@@ -1,5 +1,6 @@
 import Foundation
 import CoreWLAN
+import Network
 
 enum WiFi: String {
     case offline, unknown, open, wep, dynamicWEP, wpa, wpaEnterprise, mixed, mixedEnterprise
@@ -54,11 +55,40 @@ enum WiFi: String {
 enum Toggle: String { case on, off, unknown }
 enum Tunnel: String { case healthy, connecting, disconnected, unhealthy, missing, unknown }
 enum Mode: String { case full, dnsOnly, proxy, tunnelOnly, unknown }
-enum Severity: String { case low, caution, high, unknown, offline }
+enum Severity: String { case low, caution, high, unknown, offline, unrated }
+
+enum Connection: String {
+    case wifi, ethernet, cellular, other, offline
+
+    static func resolve(connected: Bool, used: [NWInterface.InterfaceType]) -> Connection {
+        guard connected else { return .offline }
+        // A VPN can appear before the underlying interface in preference order.
+        for type in used {
+            switch type {
+            case .wifi: return .wifi
+            case .wiredEthernet: return .ethernet
+            case .cellular: return .cellular
+            default: continue
+            }
+        }
+        return .other
+    }
+
+    var icon: String {
+        switch self {
+        case .wifi: return "wifi"
+        case .ethernet: return "cable.connector"
+        case .cellular: return "antenna.radiowaves.left.and.right"
+        case .other: return "network"
+        case .offline: return "xmark.circle"
+        }
+    }
+}
 
 enum Protection: String { case active, partial, inactive, connecting, unconfirmed }
 
 struct Checks {
+    var connection: Connection = .wifi
     var wifi: WiFi = .unknown
     var firewall: Toggle = .unknown
     var stealth: Toggle = .unknown
@@ -73,9 +103,15 @@ struct Checks {
         case .unhealthy, .unknown: return .unconfirmed
         }
     }
-    var severity: Severity { wifi.risk }
+    var severity: Severity {
+        switch connection {
+        case .wifi: return wifi.risk
+        case .offline: return .offline
+        default: return .unrated
+        }
+    }
     var summary: String {
-        "wifi=\(wifi.rawValue) firewall=\(firewall.rawValue) stealth=\(stealth.rawValue) warp=\(tunnel.rawValue) mode=\(mode.rawValue) protection=\(protection.rawValue) result=\(severity.rawValue)"
+        "connection=\(connection.rawValue) wifi=\(wifi.rawValue) firewall=\(firewall.rawValue) stealth=\(stealth.rawValue) warp=\(tunnel.rawValue) mode=\(mode.rawValue) protection=\(protection.rawValue) result=\(severity.rawValue)"
     }
 }
 
@@ -221,7 +257,7 @@ struct LossMonitor {
               (old.full && !now.full) || (old.firewall == .on && now.firewall != .on)
               || (old.stealth == .on && now.stealth != .on)
               || (old.severity != .high && now.severity == .high)
-              || (old.severity == .low && now.severity != .low),
+              || (old.severity == .low && now.severity != .low && now.severity != .unrated),
               date.timeIntervalSince(sent ?? .distantPast) >= 300 else { return false }
         sent = date
         return true

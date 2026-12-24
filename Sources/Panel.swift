@@ -7,16 +7,15 @@ extension Severity {
         case .caution: return "Помірний ризик"
         case .high: return "Високий ризик"
         case .unknown: return "Ризик невідомий"
-        case .offline: return "Немає Wi-Fi"
+        case .offline: return "Без підключення"
+        case .unrated: return "Не оцінено"
         }
     }
-    var connectionIcon: String { self == .offline ? "wifi.slash" : "wifi" }
-    var tooltip: String { self == .offline ? label : "Wi-Fi · " + label }
     var symbol: String {
         switch self {
         case .low: return "checkmark.shield.fill"
         case .high: return "xmark.shield.fill"
-        case .offline: return "wifi.slash"
+        case .offline, .unrated: return "shield"
         default: return "exclamationmark.shield"
         }
     }
@@ -24,11 +23,27 @@ extension Severity {
         switch self {
         case .low: return .systemGreen
         case .high: return .systemRed
-        case .offline: return .secondaryLabelColor
+        case .offline, .unrated: return .secondaryLabelColor
         default: return .systemOrange
         }
     }
     var color: Color { Color(nsColor: tint) }
+}
+
+extension Connection {
+    var title: String {
+        switch self {
+        case .wifi: return "Wi-Fi"
+        case .ethernet: return "Ethernet (кабель)"
+        case .cellular: return "Мобільна мережа"
+        case .other: return "Інше підключення"
+        case .offline: return "Немає підключення"
+        }
+    }
+}
+
+extension Checks {
+    var tooltip: String { connection == .offline ? connection.title : connection.title + " · " + severity.label }
 }
 
 extension Protection {
@@ -150,8 +165,9 @@ struct Panel: View {
                     .foregroundStyle(state.severity.color)
                 Text("Wi-Fi Guard").font(.headline).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 4)
-                Label(model.checks == nil ? "Перевірка…" : state.severity.tooltip,
-                      systemImage: state.severity.connectionIcon)
+                Label(model.checks == nil ? "Перевірка…" : state.severity.label,
+                      systemImage: state.connection.icon)
+                    .help(state.tooltip).accessibilityLabel(state.tooltip)
                     .lineLimit(1).minimumScaleFactor(0.85)
                     .font(.caption.weight(.semibold)).foregroundStyle(state.severity.color)
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -164,13 +180,15 @@ struct Panel: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
                         GridRow {
-                            Label("Мережа", systemImage: state.severity.connectionIcon)
-                            Text(verbatim: state.wifi == .offline ? "Немає підключення" : model.networkName ?? "Назва недоступна")
+                            Label("Мережа", systemImage: state.connection.icon)
+                            Text(verbatim: state.connection == .wifi ? (model.networkName ?? "Назва недоступна") : state.connection.title)
                                 .fontWeight(.medium).lineLimit(2).privacySensitive()
                         }
-                        GridRow {
-                            Label("Шифрування", systemImage: state.wifi == .open ? "lock.open" : "key")
-                            Text(state.wifi.protocolName).fontWeight(.medium)
+                        if state.connection == .wifi {
+                            GridRow {
+                                Label("Шифрування", systemImage: state.wifi == .open ? "lock.open" : "key")
+                                Text(state.wifi.protocolName).fontWeight(.medium)
+                            }
                         }
                         GridRow {
                             Label("Ризик мережі", systemImage: "antenna.radiowaves.left.and.right")
@@ -184,9 +202,11 @@ struct Panel: View {
                     }
                     .labelStyle(.titleAndIcon)
                     if model.checks != nil {
-                        Text(state.wifi.explanation).fixedSize(horizontal: false, vertical: true)
+                        Text(state.connection == .wifi ? state.wifi.explanation :
+                             state.connection == .offline ? "Перевірте підключення до мережі." :
+                             "Guard оцінює ризик лише для Wi-Fi. Захист WARP перевіряється окремо.").fixedSize(horizontal: false, vertical: true)
                     }
-                    if model.networkName == nil && state.wifi != .offline {
+                    if state.connection == .wifi && model.networkName == nil && state.wifi != .offline {
                         DisclosureGroup("Чому не видно назви?") {
                             Text("macOS може приховувати назву без дозволу на геолокацію. Guard не запитує координат. Дозвіл необов’язковий.")
                             Button("Дозвіл на геолокацію…", action: model.location)
