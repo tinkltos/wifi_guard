@@ -207,7 +207,7 @@ struct Panel: View {
                              "Guard оцінює ризик лише для Wi-Fi. Захист WARP перевіряється окремо.").fixedSize(horizontal: false, vertical: true)
                     }
                     if state.connection == .wifi && model.networkName == nil && state.wifi != .offline {
-                        DisclosureGroup("Чому не видно назви?") {
+                        DisclosureGroup("Чому не видно назву мережі Wi-Fi?") {
                             Text("macOS може приховувати назву без дозволу на геолокацію. Guard не запитує координат. Дозвіл необов’язковий.")
                             Button("Дозвіл на геолокацію…", action: model.location)
                             Text("Системні параметри → Приватність і безпека → Служби локації.")
