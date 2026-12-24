@@ -2,9 +2,18 @@
 
 ## [⬇ macOS — завантажити застосунок](https://github.com/tinkltos/wifi_guard/releases/latest/download/Wi-Fi-Guard-macOS.zip)
 
-Опис нижче стосується вихідного коду. Опублікована версія може відрізнятися. Готовий універсальний архів для Apple Silicon та Intel (macOS 13+). Розпакуйте і перемістіть Wi-Fi Guard.app до «Програми». Застосунок має локальний ad-hoc підпис, але не підписаний Developer ID і не нотаризований Apple. Якщо macOS не дозволяє його відкрити, не вимикайте Gatekeeper; за потреби зберіть перевірений вихідний код локально за інструкціями нижче. WARP встановлюється окремо.
+Готовий універсальний архів для Apple Silicon та Intel (macOS 13+). Розпакуйте і перемістіть Wi-Fi Guard.app до «Програми». Застосунок має локальний ad-hoc підпис, але не підписаний Developer ID і не нотаризований Apple. Якщо macOS не дозволяє його відкрити, не вимикайте Gatekeeper; за потреби зберіть перевірений вихідний код локально за інструкціями нижче. WARP встановлюється окремо.
 
 Невеликий застосунок для рядка меню macOS 13+. Інтерфейс українською. Працює локально без облікового запису Guard, сервера, аналітики й сторонніх бібліотек.
+
+## [Що нового у v1.3.0](https://github.com/tinkltos/wifi_guard/releases/tag/v1.3.0)
+
+- Значок показує тип активного підключення. Ризик Wi-Fi та стан WARP тепер відображаються окремо.
+- Виправлено розпізнавання WPA2 Personal. Додано пояснення для WPA3, перехідних режимів і відкритих мереж. Назва мережі відображається лише локально, якщо macOS її надає.
+- Панель пояснює ризик простими словами. Технічні параметри зібрані в розділі «Деталі захисту».
+- Перевірки запускаються за подіями мережі без постійного опитування. Якщо macOS пропустить подію, скористайтеся «Перевірити зараз».
+
+Архів містить arm64 та x86_64. Запуск перевірено на Apple Silicon. Запуск на Intel не перевірено. Контрольна сума SHA-256 доступна на сторінці релізу.
 
 ## Перший запуск
 
@@ -52,7 +61,7 @@ On the target Mac, install Apple's Xcode Command Line Tools with a recent Swift 
 open "build/Wi-Fi Guard.app"
 ```
 
-The test executable uses fixtures, a fake WARP runner and harmless local subprocesses for timeout and exit checks. To run a one-shot read-only check instead of leaving the utility running, use the bundled executable below. It opens the real popover, prints only categories and the popover result, and exits. This mode skips monitoring, consent and action handlers.
+The test executable uses fixtures, a fake WARP runner and harmless local subprocesses for timeout and exit checks. To run a one-shot read-only check instead of leaving the utility running, use the bundled executable below. It opens the real popover, prints only categories and the popover result, and exits. This mode reads the network path, skips permission prompts and protection actions, and exits automatically.
 
 ```sh
 "build/Wi-Fi Guard.app/Contents/MacOS/WiFiGuard" --check
