@@ -1,13 +1,22 @@
 import Foundation
 import CoreWLAN
+import SystemConfiguration
 
 enum Local {
     static let warp = "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli"
     static let firewall = "/usr/libexec/ApplicationFirewall/socketfilterfw"
     static let service = GuardService(run: execute, missing: { !FileManager.default.fileExists(atPath: warp) })
 
-    static func read() -> Checks {
-        service.read(CWWiFiClient.shared().interface()?.interfaceName)
+    static func read() -> (checks: Checks, name: String?) {
+        guard let wifi = CWWiFiClient.shared().interface(), let name = wifi.interfaceName else {
+            return (service.read(nil), nil)
+        }
+        let key = "State:/Network/Interface/\(name)/Link" as CFString
+        let link = SCDynamicStoreCopyValue(nil, key) as? [String: Any]
+        let active = wifi.powerOn() ? link?["Active"] as? Bool : false
+        let ssid = active == false ? nil : wifi.ssid()
+        let result = service.read(name, active: active, typed: WiFi.typed(wifi.security()))
+        return (result, ssid?.isEmpty == false ? ssid : nil)
     }
 
     static func execute(_ command: Command) -> String? {

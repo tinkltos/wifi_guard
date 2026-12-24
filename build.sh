@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 arch=$(uname -m)
-app="build/Wi-Fi Guard.app"
+app="${BUILD_DIR:-build}/Wi-Fi Guard.app"
 mkdir -p "$app/Contents/MacOS" .build
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/modules"
 if [ "${1:-}" = test ]; then

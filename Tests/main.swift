@@ -1,4 +1,5 @@
 import Foundation
+import CoreWLAN
 
 var count = 0
 func check(_ value: Bool, line: Int = #line) {
@@ -20,10 +21,10 @@ let good = GuardService(run: {
     }
 }, missing: { false })
 let green = good.read("en4")
-check(green.severity == .passed)
+check(green.severity == .low)
 check(good.protect() == .ready)
 check(Parse.wifi("Security : NONE") == .open)
-check(Parse.wifi("Security : WEP") == .weak)
+check(Parse.wifi("Security : WEP") == .wep)
 check(Parse.wifi("Security : WPA3-ish") == .unknown)
 check(Parse.wifi("Security : NONE\nSecurity : WPA3") == .unknown)
 check(Parse.firewall("Firewall is disabled. (State = 0)") == .off)
@@ -42,21 +43,57 @@ let absent = GuardService(run: { cmd in
     if cmd == .firewall || cmd == .stealth { return nil }
     fatalError()
 }, missing: { true })
-check(absent.read("en0").severity == .risk)
+check(absent.read("en0").severity == .high)
 check(absent.protect() == .setup)
-check(GuardService(run: { _ in nil }, missing: { false }).read(nil).severity == .warning)
+check(GuardService(run: { _ in nil }, missing: { false }).read(nil).severity == .unknown)
 var altered = green
 altered.firewall = .off
-check(altered.severity == .warning)
+check(altered.severity == .low)
 altered = green
 altered.stealth = .off
-check(altered.severity == .warning)
+check(altered.severity == .low)
 altered = green
 altered.mode = .dnsOnly
-check(altered.severity == .warning)
+check(altered.severity == .low)
 altered.wifi = .open
 altered.tunnel = .disconnected
-check(altered.severity == .risk)
+check(altered.severity == .high)
+let protocols: [(CWSecurity, String, WiFi, Severity)] = [
+    (.none, "NONE", .open, .high), (.WEP, "WEP", .wep, .high),
+    (.dynamicWEP, "Dynamic WEP", .dynamicWEP, .high),
+    (.wpaPersonal, "WPA_PSK", .wpa, .high), (.wpaEnterprise, "WPA_EAP", .wpaEnterprise, .high),
+    (.wpaPersonalMixed, "WPA/WPA2", .mixed, .high),
+    (.wpaEnterpriseMixed, "WPA/WPA2 Enterprise", .mixedEnterprise, .high),
+    (.wpa2Personal, "WPA2_PSK", .wpa2Personal, .low),
+    (.wpa2Enterprise, "WPA2_EAP", .wpa2Enterprise, .low),
+    (.wpa3Personal, "WPA3_SAE", .wpa3Personal, .low),
+    (.wpa3Enterprise, "WPA3_EAP", .wpa3Enterprise, .low),
+    (.wpa3Transition, "WPA3_TRANSITION", .transition, .caution),
+    (.OWE, "OWE", .owe, .caution), (.oweTransition, "OWE_TRANSITION", .oweTransition, .caution),
+    (.unknown, "unrecognized", .unknown, .unknown)
+]
+for (typed, token, expected, risk) in protocols {
+    check(WiFi.typed(typed) == expected)
+    check(Parse.wifi("Security : " + token) == expected)
+    check(expected.risk == risk)
+    check(WiFi.resolve(active: true, typed: expected, parsed: .unknown) == expected)
+    check(WiFi.resolve(active: true, typed: .unknown, parsed: expected) == expected)
+    var protected = green
+    protected.wifi = expected
+    check(protected.severity == risk && Checks(wifi: expected).severity == risk)
+}
+check(WiFi.resolve(active: false, typed: .wpa3Personal, parsed: .wpa3) == .offline)
+check(WiFi.resolve(active: nil, typed: .unknown, parsed: .unknown) == .unknown)
+check(WiFi.resolve(active: true, typed: .transition, parsed: .wpa2Personal) == .transition)
+check(WiFi.resolve(active: true, typed: .wpa2Personal, parsed: .wpa3) == .unknown)
+check(WiFi.resolve(active: true, typed: .wpa2Personal, parsed: .open) == .open)
+for key in [\Checks.firewall, \Checks.stealth] {
+    var monitor = LossMonitor()
+    var loss = green
+    loss[keyPath: key] = .off
+    check(!monitor.update(green, enabled: true))
+    check(monitor.update(loss, enabled: true))
+}
 var alert = LossMonitor()
 let start = Date()
 check(!alert.update(green, enabled: true, at: start))

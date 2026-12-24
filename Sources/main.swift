@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Network
+import CoreLocation
 import SystemConfiguration
 import UserNotifications
 
@@ -21,6 +22,7 @@ final class StatusDot: NSView {
 }
 
 final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private var locationManager: CLLocationManager?
     private let model = Model()
     private let panel = GuardPanel(contentRect: NSRect(x: 0, y: 0, width: 336, height: 400), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private let monitor = NWPathMonitor()
@@ -59,6 +61,15 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         model.close = { [weak self] in self?.panel.orderOut(nil) }
         if smoke { observeNetworkConfiguration() }
         if !smoke {
+            model.location = { [weak self] in
+                let manager = CLLocationManager()
+                self?.locationManager = manager
+                if manager.authorizationStatus == .notDetermined {
+                    manager.requestWhenInUseAuthorization()
+                } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
             model.refresh = { [weak self] in self?.check() }
             model.protect = { [weak self] in self?.check(protect: true) }
             model.consent = { [weak self] in self?.consent() }
@@ -77,11 +88,11 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private func updateButton() {
         let level = networkPending ? nil : model.checks?.severity
         item.button?.image = NSImage(systemSymbolName: level?.symbol ?? "shield", accessibilityDescription: "Wi-Fi Guard")
-        dot.color = level == .passed ? .systemGreen : level == .risk ? .systemRed : .systemOrange
+        dot.color = level?.tint ?? .systemOrange
         item.button?.title = ""
         item.button?.imagePosition = .imageOnly
-        item.button?.toolTip = "Wi-Fi Guard: " + (level?.label ?? "Перевірка…")
-        item.button?.setAccessibilityLabel("Wi-Fi Guard: " + (level?.label ?? "Перевірка…"))
+        item.button?.toolTip = "Ризик мережі Wi-Fi: " + (level?.label ?? "Перевірка…")
+        item.button?.setAccessibilityLabel("Ризик мережі Wi-Fi: " + (level?.label ?? "Перевірка…"))
     }
 
     @objc private func togglePanel() {
@@ -115,6 +126,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
 
     private func networkChanged() {
         networkPending = true
+        model.networkName = nil
+        model.checks?.wifi = .unknown
         updateButton()
         schedule(after: 0.75)
     }
@@ -135,7 +148,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             let action = protect ? Local.service.protect() : nil
             let result = Local.read()
             DispatchQueue.main.async {
-                self.complete(result, action: action)
+                if !self.networkPending { self.model.networkName = result.name }
+                self.complete(result.checks, action: action)
             }
         }
     }
@@ -143,6 +157,10 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     private func complete(_ result: Checks, action: Outcome?) {
         running = false
         model.busy = false
+        if networkPending && !smoke {
+            schedule(after: 0.75)
+            return
+        }
         model.checks = result
         updateButton()
         if smoke {
@@ -151,7 +169,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
                 let shown = self.panel.isVisible && self.panel.frame.height > 100
                 let fits = NSScreen.screens.contains { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(self.panel.frame) }
                 let iconOnly = self.item.button?.title.isEmpty == true
-                print(result.summary, "popover=\(shown ? "shown" : "failed")", "onScreen=\(fits)", "iconOnly=\(iconOnly)", "statusDot=\(self.dot.superview != nil && self.dot.frame.width == 7)", "networkEvents=\(self.networkStore != nil)", "buttonWindow=\(self.item.button?.window != nil)", "panelSize=\(Int(self.panel.frame.width))x\(Int(self.panel.frame.height))")
+                let matches = self.dot.color == result.severity.tint && self.item.button?.toolTip?.hasSuffix(result.severity.label) == true
+                print(result.summary, "riskUI=\(matches)", "popover=\(shown ? "shown" : "failed")", "onScreen=\(fits)", "iconOnly=\(iconOnly)", "statusDot=\(self.dot.superview != nil && self.dot.frame.width == 7)", "networkEvents=\(self.networkStore != nil)", "buttonWindow=\(self.item.button?.window != nil)", "panelSize=\(Int(self.panel.frame.width))x\(Int(self.panel.frame.height))")
                 self.panel.orderOut(nil)
                 NSApp.terminate(nil)
             }

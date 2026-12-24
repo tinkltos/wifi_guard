@@ -1,10 +1,60 @@
 import Foundation
+import CoreWLAN
 
-enum WiFi: String { case open, weak, encrypted, unknown }
+enum WiFi: String {
+    case offline, unknown, open, wep, dynamicWEP, wpa, wpaEnterprise, mixed, mixedEnterprise
+    case wpa2, wpa2Personal, wpa2Enterprise, wpa3, wpa3Personal, wpa3Enterprise, transition, owe, oweTransition
+
+    var risk: Severity {
+        switch self {
+        case .offline: return .offline
+        case .unknown: return .unknown
+        case .open, .wep, .dynamicWEP, .wpa, .wpaEnterprise, .mixed, .mixedEnterprise: return .high
+        case .transition, .owe, .oweTransition: return .caution
+        case .wpa2, .wpa2Personal, .wpa2Enterprise, .wpa3, .wpa3Personal, .wpa3Enterprise: return .low
+        }
+    }
+
+    static func typed(_ security: CWSecurity) -> WiFi {
+        switch security {
+        case .none: return .open
+        case .WEP: return .wep
+        case .dynamicWEP: return .dynamicWEP
+        case .wpaPersonal: return .wpa
+        case .wpaEnterprise: return .wpaEnterprise
+        case .wpaPersonalMixed: return .mixed
+        case .wpaEnterpriseMixed: return .mixedEnterprise
+        case .wpa2Personal: return .wpa2Personal
+        case .wpa2Enterprise: return .wpa2Enterprise
+        case .wpa3Personal: return .wpa3Personal
+        case .wpa3Enterprise: return .wpa3Enterprise
+        case .wpa3Transition: return .transition
+        case .OWE: return .owe
+        case .oweTransition: return .oweTransition
+        default: return .unknown
+        }
+    }
+
+    static func resolve(active: Bool?, typed: WiFi, parsed: WiFi) -> WiFi {
+        if active == false { return .offline }
+        if typed == .unknown { return parsed }
+        if parsed == .unknown || typed == parsed { return typed }
+        // Preserve mixed modes even if the other API reports a negotiated version.
+        if typed.risk == .high { return typed }
+        if parsed.risk == .high { return parsed }
+        if typed.risk == .caution { return typed }
+        if parsed.risk == .caution { return parsed }
+        switch (typed, parsed) {
+        case (.wpa2Personal, .wpa2), (.wpa2Enterprise, .wpa2),
+             (.wpa3Personal, .wpa3), (.wpa3Enterprise, .wpa3): return typed
+        default: return .unknown
+        }
+    }
+}
 enum Toggle: String { case on, off, unknown }
 enum Tunnel: String { case healthy, connecting, disconnected, unhealthy, missing, unknown }
 enum Mode: String { case full, dnsOnly, proxy, tunnelOnly, unknown }
-enum Severity: String { case passed, warning, risk }
+enum Severity: String { case low, caution, high, unknown, offline }
 
 struct Checks {
     var wifi: WiFi = .unknown
@@ -13,11 +63,7 @@ struct Checks {
     var tunnel: Tunnel = .unknown
     var mode: Mode = .unknown
     var full: Bool { tunnel == .healthy && mode == .full }
-    var severity: Severity {
-        if full && wifi == .encrypted && firewall == .on && stealth == .on { return .passed }
-        if !full && (wifi == .open || wifi == .weak) { return .risk }
-        return .warning
-    }
+    var severity: Severity { wifi.risk }
     var summary: String {
         "wifi=\(wifi.rawValue) firewall=\(firewall.rawValue) stealth=\(stealth.rawValue) warp=\(tunnel.rawValue) mode=\(mode.rawValue) result=\(severity.rawValue)"
     }
@@ -39,11 +85,25 @@ enum Parse {
     }
 
     static func wifi(_ output: String?) -> WiFi {
-        switch field("Security", output) {
+        let value = field("Security", output)?.replacingOccurrences(of: "_", with: " ")
+        switch value {
         case "none", "open": return .open
-        case "wep", "wpa", "wpa personal", "wpa enterprise", "wpa/wpa2", "wpa/wpa2 personal": return .weak
-        case "wpa2", "wpa3", "wpa2 personal", "wpa3 personal", "wpa2 enterprise", "wpa3 enterprise",
-             "wpa2/wpa3", "wpa2/wpa3 personal", "wpa3 transition", "owe": return .encrypted
+        case "wep": return .wep
+        case "dynamic wep": return .dynamicWEP
+        case "wpa", "wpa personal", "wpa psk": return .wpa
+        case "wpa enterprise", "wpa eap": return .wpaEnterprise
+        case "wpa/wpa2", "wpa/wpa2 personal", "wpa/wpa2 psk", "wpa wpa2 psk": return .mixed
+        case "wpa/wpa2 enterprise", "wpa/wpa2 eap": return .mixedEnterprise
+        case "wpa2": return .wpa2
+        case "wpa2 personal", "wpa2 psk", "wpa2-psk": return .wpa2Personal
+        case "wpa2 enterprise", "wpa2 eap", "wpa2 802.1x": return .wpa2Enterprise
+        case "wpa3": return .wpa3
+        case "wpa3 personal", "wpa3 sae", "wpa3-sae", "sae": return .wpa3Personal
+        case "wpa3 enterprise", "wpa3 eap": return .wpa3Enterprise
+        case "wpa2/wpa3", "wpa2/wpa3 personal", "wpa3 transition", "wpa3 sae transition",
+             "wpa2 psk/wpa3 sae", "wpa2 psk wpa3 sae", "wpa2 wpa3": return .transition
+        case "owe": return .owe
+        case "owe transition": return .oweTransition
         default: return .unknown
         }
     }
@@ -101,9 +161,12 @@ struct GuardService {
     let run: Runner
     let missing: () -> Bool
 
-    func read(_ interface: String?) -> Checks {
+    func read(_ interface: String?, active: Bool? = nil, typed: WiFi = .unknown) -> Checks {
         var result = Checks()
-        if let interface { result.wifi = Parse.wifi(run(.security(interface))) }
+        if let interface {
+            let parsed = active == false ? WiFi.unknown : Parse.wifi(run(.security(interface)))
+            result.wifi = WiFi.resolve(active: active, typed: typed, parsed: parsed)
+        }
         result.firewall = Parse.firewall(run(.firewall))
         result.stealth = Parse.stealth(run(.stealth))
         if missing() { result.tunnel = .missing }
@@ -147,8 +210,8 @@ struct LossMonitor {
         guard enabled, let old = last,
               (old.full && !now.full) || (old.firewall == .on && now.firewall != .on)
               || (old.stealth == .on && now.stealth != .on)
-              || (old.severity != .risk && now.severity == .risk)
-              || (old.severity == .passed && now.severity != .passed),
+              || (old.severity != .high && now.severity == .high)
+              || (old.severity == .low && now.severity != .low),
               date.timeIntervalSince(sent ?? .distantPast) >= 300 else { return false }
         sent = date
         return true
